@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir uv==0.8.13
 WORKDIR /code
 
 COPY ./pyproject.toml ./README.md ./uv.lock* ./
+COPY ./credentials.jso[n] ./credentials_desktop.jso[n] ./
 
 COPY ./app ./app
 COPY ./frontend/dist ./frontend/dist

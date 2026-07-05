@@ -98,17 +98,34 @@ To deploy your own instance of EventMatch to Google Cloud Run:
    gcloud config set project <YOUR_PROJECT_ID>
    ```
 2. Trigger the deployment:
-   ```bash
-   agents-cli deploy
-   ```
-3. By default, deployment is restricted. Make the service publicly accessible (e.g., for Kaggle submission review) by running:
-   ```bash
-   gcloud run services add-iam-policy-binding event-concierge \
-     --region=us-east1 \
-     --member="allUsers" \
-     --role="roles/run.invoker" \
-     --project=<YOUR_PROJECT_ID>
-   ```
+   * **Option A: Deploy publicly in one step**:
+     ```bash
+     gcloud run deploy event-concierge \
+       --project=<YOUR_PROJECT_ID> \
+       --region=us-east1 \
+       --source=. \
+       --memory=4Gi \
+       --cpu=1 \
+       --min-instances=1 \
+       --max-instances=10 \
+       --concurrency=8 \
+       --allow-unauthenticated \
+       --no-cpu-throttling \
+       --update-env-vars AGENT_VERSION=0.1.0,APP_URL=https://<YOUR_APP_URL> \
+       --labels created-by=adk
+     ```
+   * **Option B: Deploy via CLI**:
+     ```bash
+     agents-cli deploy --project <YOUR_PROJECT_ID>
+     ```
+     *Note: By default, CLI deployment is restricted. If you use the CLI, you must make the service publicly accessible afterward by running:*
+     ```bash
+     gcloud run services add-iam-policy-binding event-concierge \
+       --region=us-east1 \
+       --member="allUsers" \
+       --role="roles/run.invoker" \
+       --project=<YOUR_PROJECT_ID>
+     ```
 
 ### Infrastructure Options: `agents-cli deploy` vs. Terraform
 * **Application Deployment (`agents-cli deploy`)**: Only requires the `Dockerfile` and `agents-cli-manifest.yaml` to build and deploy the containerized application directly to Cloud Run.
