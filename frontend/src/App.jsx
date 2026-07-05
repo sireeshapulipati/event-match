@@ -107,7 +107,7 @@ export default function App() {
   };
   
   // Ref for auto-scrolling chat
-  const chatEndRef = useRef(null);
+  const chatContainerRef = useRef(null);
 
   // Calendar form state
   const [newCalTitle, setNewCalTitle] = useState('');
@@ -125,8 +125,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Scroll to bottom of chat whenever history changes
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll to bottom of chat container whenever history changes
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTo({
+        top: chatContainerRef.current.scrollHeight,
+        behavior: 'smooth'
+      });
+    }
   }, [chatHistory, loading]);
 
   const fetchEvents = async () => {
@@ -508,7 +513,7 @@ export default function App() {
           </div>
 
           {/* Chat Bubble Area */}
-          <div className="flex-1 p-4 overflow-y-auto space-y-4 flex flex-col bg-slate-50/20">
+          <div ref={chatContainerRef} className="flex-1 p-4 overflow-y-auto space-y-4 flex flex-col bg-slate-50/20">
             {chatHistory.map((msg, i) => (
               <div 
                 key={i} 
@@ -530,7 +535,6 @@ export default function App() {
                 <span className="text-[10px] text-[#4A154B]/60 font-medium ml-1">Ranker is vibe checking events...</span>
               </div>
             )}
-            <div ref={chatEndRef} />
           </div>
 
           {/* Suggestion Chips */}

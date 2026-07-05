@@ -160,15 +160,26 @@ def post_gmail_auth_endpoint(req: GmailAuthRequest, request: Request):
                 scheme = "https" if "run.app" in host or request.headers.get("x-forwarded-proto") == "https" else "http"
                 redirect_uri = f"{scheme}://{host}/api/gmail/callback"
                 
+                import secrets
+                import string
                 from google_auth_oauthlib.flow import Flow
+                
                 flow = Flow.from_client_secrets_file(
                     CREDENTIALS_PATH,
                     scopes=SCOPES,
                     redirect_uri=redirect_uri
                 )
-                authorization_url, state = flow.authorization_url(
+                
+                # Generate a cryptographically secure random string of 64 characters for PKCE (must be 43-128 chars)
+                # allowed characters: [A-Z], [a-z], [0-9], -, ., _, ~
+                allowed_chars = string.ascii_letters + string.digits + "-._~"
+                verifier = "".join(secrets.choice(allowed_chars) for _ in range(64))
+                
+                flow.code_verifier = verifier
+                authorization_url, _ = flow.authorization_url(
                     access_type='offline',
-                    include_granted_scopes='true'
+                    include_granted_scopes='true',
+                    state=verifier
                 )
                 return {"status": "redirect", "url": authorization_url}
             except Exception as e:
@@ -185,7 +196,7 @@ def post_gmail_auth_endpoint(req: GmailAuthRequest, request: Request):
                 return JSONResponse(status_code=500, content={"status": "error", "message": f"OAuth connection error: {str(e)}"})
 
 @app.get("/api/gmail/callback")
-def gmail_oauth_callback(code: str, request: Request):
+def gmail_oauth_callback(code: str, state: str, request: Request):
     """Callback endpoint for the Google OAuth 2.0 Web flow."""
     from google_auth_oauthlib.flow import Flow
     from app.app_utils.gmail_auth import CREDENTIALS_PATH, SCOPES, TOKEN_PATH, set_gmail_mode
@@ -201,7 +212,7 @@ def gmail_oauth_callback(code: str, request: Request):
             scopes=SCOPES,
             redirect_uri=redirect_uri
         )
-        flow.fetch_token(code=code)
+        flow.fetch_token(code=code, code_verifier=state)
         creds = flow.credentials
         
         # Save token
@@ -209,6 +220,18 @@ def gmail_oauth_callback(code: str, request: Request):
             token_file.write(creds.to_json())
             
         set_gmail_mode("live")
+        
+        # Clear mock Gmail events and processed cache when connecting live
+        from app.app_utils.gmail_auth import DATA_DIR
+        gmail_events_path = os.path.join(DATA_DIR, "gmail_events.json")
+        processed_path = os.path.join(DATA_DIR, "processed_emails.json")
+        for path in [gmail_events_path, processed_path]:
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+            
         return RedirectResponse(url="/")
     except Exception as e:
         return HTMLResponse(
