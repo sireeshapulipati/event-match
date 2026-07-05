@@ -94,9 +94,13 @@ export default function App() {
         }
         setGmailStatus(data.status);
         fetchEvents();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || "Failed to connect Gmail. Please check if credentials.json is configured.");
       }
     } catch (err) {
       console.error("Error connecting Gmail:", err);
+      alert("Connection failed. Please check if the server is running.");
     } finally {
       setIsSyncingGmail(false);
     }

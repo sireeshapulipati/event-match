@@ -4,3 +4,6 @@
 # Explicitly do NOT ignore the compiled React frontend dist folder
 !frontend/dist
 !frontend/dist/**
+
+# Explicitly do NOT ignore credentials.json for Cloud Run builds
+!credentials.json
