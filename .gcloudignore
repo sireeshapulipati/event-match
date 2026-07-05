@@ -1,0 +1,6 @@
+# This file defines which files are not uploaded to Google Cloud during builds.
+.gitignore
+
+# Explicitly do NOT ignore the compiled React frontend dist folder
+!frontend/dist
+!frontend/dist/**
