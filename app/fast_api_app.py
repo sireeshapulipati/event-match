@@ -131,9 +131,63 @@ class GmailAuthRequest(BaseModel):
 
 @app.get("/api/gmail/status")
 def get_gmail_status_endpoint():
-    """Returns current Gmail connection status ('live', 'sandbox', 'disconnected')."""
+    """Returns current Gmail connection status ('live', 'sandbox') and user email if live."""
     status = get_gmail_status()
-    return {"status": status}
+    email = None
+    if status == "live":
+        try:
+            from app.app_utils.gmail_auth import get_gmail_creds
+            from googleapiclient.discovery import build
+            creds = get_gmail_creds()
+            if creds:
+                service = build("gmail", "v1", credentials=creds)
+                profile = service.users().getProfile(userId="me").execute()
+                email = profile.get("emailAddress")
+        except Exception as e:
+            logger.warning("Failed to fetch Gmail profile: %s", e)
+    return {"status": status, "email": email}
+
+@app.post("/api/gmail/disconnect")
+async def post_gmail_disconnect_endpoint():
+    """Disconnects live Gmail account, deletes token, clears cache, and resets to sandbox mode."""
+    from app.app_utils.gmail_auth import TOKEN_PATH, set_gmail_mode, DATA_DIR
+    
+    # Delete token.json
+    if os.path.exists(TOKEN_PATH):
+        try:
+            os.remove(TOKEN_PATH)
+        except Exception:
+            pass
+            
+    # Set mode back to sandbox
+    set_gmail_mode("sandbox")
+    
+    # Delete Gmail cache files
+    gmail_events_path = os.path.join(DATA_DIR, "gmail_events.json")
+    processed_path = os.path.join(DATA_DIR, "processed_emails.json")
+    for path in [gmail_events_path, processed_path]:
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+                
+    # Invalidate session recommendations cache
+    try:
+        runner = app.state.runner
+        session_service = runner.session_service
+        session = await session_service.get_session(
+            app_name=app.state.agent_app_name,
+            user_id="default-user",
+            session_id="default-session"
+        )
+        if session:
+            session.state.pop("last_response", None)
+            await session_service.save_session(session)
+    except Exception as e:
+        logger.warning("Failed to invalidate session on disconnect: %s", e)
+        
+    return {"status": "success", "message": "Gmail successfully disconnected. Sandbox mode restored."}
 
 @app.post("/api/gmail/auth")
 def post_gmail_auth_endpoint(req: GmailAuthRequest, request: Request):
@@ -196,7 +250,7 @@ def post_gmail_auth_endpoint(req: GmailAuthRequest, request: Request):
                 return JSONResponse(status_code=500, content={"status": "error", "message": f"OAuth connection error: {str(e)}"})
 
 @app.get("/api/gmail/callback")
-def gmail_oauth_callback(code: str, state: str, request: Request):
+async def gmail_oauth_callback(code: str, state: str, request: Request):
     """Callback endpoint for the Google OAuth 2.0 Web flow."""
     from google_auth_oauthlib.flow import Flow
     from app.app_utils.gmail_auth import CREDENTIALS_PATH, SCOPES, TOKEN_PATH, set_gmail_mode
@@ -231,6 +285,21 @@ def gmail_oauth_callback(code: str, state: str, request: Request):
                     os.remove(path)
                 except Exception:
                     pass
+            
+        # Invalidate session recommendations cache so it forces a reload of the real events
+        try:
+            runner = app.state.runner
+            session_service = runner.session_service
+            session = await session_service.get_session(
+                app_name=app.state.agent_app_name,
+                user_id="default-user",
+                session_id="default-session"
+            )
+            if session:
+                session.state.pop("last_response", None)
+                await session_service.save_session(session)
+        except Exception as e:
+            logger.warning("Failed to invalidate session on gmail callback: %s", e)
             
         return RedirectResponse(url="/")
     except Exception as e:
@@ -273,7 +342,56 @@ def get_all_events():
 
 @app.get("/api/calendar")
 def get_calendar():
-    """Returns the user's mock calendar events."""
+    """Returns the user's live Google Calendar events if connected, or mock calendar events if in sandbox."""
+    from app.app_utils.gmail_auth import get_gmail_status
+    if get_gmail_status() == "live":
+        try:
+            from app.app_utils.gmail_auth import get_gmail_creds
+            from googleapiclient.discovery import build
+            creds = get_gmail_creds()
+            if creds:
+                calendar_service = build("calendar", "v3", credentials=creds)
+                
+                # Fetch events for the next 30 days
+                from datetime import datetime, timedelta, timezone
+                now = datetime.now(timezone.utc).isoformat()
+                end_time = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+                
+                events_result = calendar_service.events().list(
+                    calendarId='primary', 
+                    timeMin=now,
+                    timeMax=end_time,
+                    singleEvents=True,
+                    orderBy='startTime'
+                ).execute()
+                
+                raw_cal_events = events_result.get('items', [])
+                calendar = []
+                for item in raw_cal_events:
+                    start = item.get('start', {})
+                    end = item.get('end', {})
+                    start_val = start.get('dateTime') or start.get('date')
+                    end_val = end.get('dateTime') or end.get('date')
+                    if not start_val:
+                        continue
+                    date_part = start_val[:10]
+                    start_time_part = "00:00"
+                    end_time_part = "23:59"
+                    if 'T' in start_val:
+                        start_time_part = start_val[11:16]
+                    if end_val and 'T' in end_val:
+                        end_time_part = end_val[11:16]
+                    calendar.append({
+                        "title": item.get('summary', 'Busy'),
+                        "date": date_part,
+                        "start_time": start_time_part,
+                        "end_time": end_time_part
+                    })
+                return calendar
+        except Exception as e:
+            logger.warning("Failed to fetch live Google Calendar events: %s", e)
+            
+    # Fallback to local calendar.json
     if not os.path.exists(CALENDAR_PATH):
         raise HTTPException(status_code=404, detail="Calendar data not found")
     with open(CALENDAR_PATH, "r") as f:
@@ -281,16 +399,32 @@ def get_calendar():
 
 
 @app.post("/api/calendar")
-def update_calendar(events: List[dict]):
+async def update_calendar(events: List[dict]):
     """Overwrites calendar.json with new events list, then invalidates current session recommendations."""
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(CALENDAR_PATH, "w") as f:
         json.dump(events, f, indent=4)
+        
+    # Invalidate session recommendations cache so it forces a reload of the real events
+    try:
+        runner = app.state.runner
+        session_service = runner.session_service
+        session = await session_service.get_session(
+            app_name=app.state.agent_app_name,
+            user_id="default-user",
+            session_id="default-session"
+        )
+        if session:
+            session.state.pop("last_response", None)
+            await session_service.save_session(session)
+    except Exception as e:
+        logger.warning("Failed to invalidate session on calendar update: %s", e)
+        
     return {"status": "success", "message": f"Updated calendar with {len(events)} items."}
 
 
 @app.get("/api/events")
-async def get_ranked_events(session_id: str = "default-session"):
+async def get_ranked_events(session_id: str = "default-session", bypass_cache: bool = False):
     """Fetches currently cached ranked events from session state, or triggers an initial run if none exists."""
     runner: Runner = app.state.runner
     session_service = runner.session_service
@@ -301,6 +435,10 @@ async def get_ranked_events(session_id: str = "default-session"):
         session_id=session_id
     )
     
+    if bypass_cache and session:
+        session.state.pop("last_response", None)
+        await session_service.save_session(session)
+        
     if session and "last_response" in session.state:
         return session.state["last_response"]
         

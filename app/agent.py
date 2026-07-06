@@ -276,9 +276,91 @@ def filter_events_node(ctx, node_input: dict) -> dict:
             unique_events.append(e)
     events = unique_events
 
-    if os.path.exists(calendar_path):
-        with open(calendar_path, "r") as f:
-            calendar = json.load(f)
+    calendar = []
+    from app.app_utils.gmail_auth import get_gmail_status
+    if get_gmail_status() == "live":
+        try:
+            from app.app_utils.gmail_auth import get_gmail_creds
+            from googleapiclient.discovery import build
+            creds = get_gmail_creds()
+            if creds:
+                calendar_service = build("calendar", "v3", credentials=creds)
+                
+                # Fetch events for the next 30 days
+                from datetime import datetime, timedelta, timezone
+                now = datetime.now(timezone.utc).isoformat()
+                end_time = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+                
+                events_result = calendar_service.events().list(
+                    calendarId='primary', 
+                    timeMin=now,
+                    timeMax=end_time,
+                    singleEvents=True,
+                    orderBy='startTime'
+                ).execute()
+                
+                raw_cal_events = events_result.get('items', [])
+                
+                # Convert Google Calendar schema to unified format: {"title": str, "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM"}
+                for item in raw_cal_events:
+                    start = item.get('start', {})
+                    end = item.get('end', {})
+                    start_val = start.get('dateTime') or start.get('date')
+                    end_val = end.get('dateTime') or end.get('date')
+                    if not start_val:
+                        continue
+                    date_part = start_val[:10]
+                    start_time_part = "00:00"
+                    end_time_part = "23:59"
+                    if 'T' in start_val:
+                        start_time_part = start_val[11:16]
+                    if end_val and 'T' in end_val:
+                        end_time_part = end_val[11:16]
+                    calendar.append({
+                        "title": item.get('summary', 'Busy'),
+                        "date": date_part,
+                        "start_time": start_time_part,
+                        "end_time": end_time_part
+                    })
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("Failed to fetch live Google Calendar events: %s", e)
+            
+    # Fallback to local calendar.json if sandbox or live fetch failed
+    if not calendar and os.path.exists(calendar_path):
+        try:
+            with open(calendar_path, "r") as f:
+                calendar = json.load(f)
+        except Exception:
+            pass
+            
+    # Filter the events pool by the active target location (e.g. New York, San Francisco, London)
+    filtered_by_location = []
+    target_loc_lower = target_loc.lower()
+    for e in events:
+        loc = e.get("location", "").lower()
+        # Always allow Online/Virtual events
+        if e.get("format") == "Online" or "virtual" in loc or "online" in loc:
+            filtered_by_location.append(e)
+            continue
+            
+        # Match target location
+        if "new york" in target_loc_lower or "nyc" in target_loc_lower:
+            if "new york" in loc or "nyc" in loc or "brooklyn" in loc or "manhattan" in loc:
+                filtered_by_location.append(e)
+        elif "san francisco" in target_loc_lower or "sf" in target_loc_lower or "bay area" in target_loc_lower:
+            if "san francisco" in loc or "sf" in loc or "oakland" in loc or "berkeley" in loc or "palo alto" in loc or "mountain view" in loc or "soma" in loc or "hacker dojo" in loc or "circuit launch" in loc or "google developer space" in loc:
+                filtered_by_location.append(e)
+        elif "seattle" in target_loc_lower:
+            if "seattle" in loc or "wa" in loc:
+                filtered_by_location.append(e)
+        elif "london" in target_loc_lower:
+            if "london" in loc or "uk" in loc:
+                filtered_by_location.append(e)
+        else:
+            if target_loc_lower in loc or loc in target_loc_lower:
+                filtered_by_location.append(e)
+    events = filtered_by_location
             
     # Programmatic conflict tagging (we flag overlaps but keep all events in the pool)
     flagged_events = []
@@ -314,7 +396,10 @@ vibe_ranker = LlmAgent(
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="""You are the expert Vibe Ranker for the Event Concierge AI.
-Your job is to score and rank the events based on the user's persistent preferences and any active ad-hoc search query.
+Your job is to score and rank the events based on the user's persistent preferences, the target location, and any active ad-hoc search query.
+
+Target Location:
+{target_location}
 
 Active Ad-hoc Search/Filter Query:
 {adhoc_query}

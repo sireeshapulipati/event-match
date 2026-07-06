@@ -48,6 +48,25 @@ const getRegisterUrl = (event) => {
   return `https://www.google.com/search?q=${encodeURIComponent(event.title + ' ' + event.location)}`;
 };
 
+const formatPriceTier = (priceStr) => {
+  if (!priceStr) return '$$';
+  const clean = priceStr.trim().toLowerCase();
+  if (clean === 'free' || clean === '0' || clean === '$0') return 'Free';
+  
+  // Extract digits/numbers from price
+  const match = priceStr.match(/\d+/);
+  if (match) {
+    const val = parseInt(match[0], 10);
+    if (val === 0) return 'Free';
+    if (val <= 20) return '$';
+    if (val <= 60) return '$$';
+    return '$$$';
+  }
+  
+  // Default to $$ for unknown paid / "Register" events
+  return '$$';
+};
+
 export default function App() {
   const [events, setEvents] = useState([]);
   const [chatHistory, setChatHistory] = useState([
@@ -64,6 +83,7 @@ export default function App() {
   
   // Gmail Sync states
   const [gmailStatus, setGmailStatus] = useState('disconnected');
+  const [gmailEmail, setGmailEmail] = useState('');
   const [isSyncingGmail, setIsSyncingGmail] = useState(false);
 
   const fetchGmailStatus = async () => {
@@ -72,6 +92,7 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setGmailStatus(data.status);
+        setGmailEmail(data.email || '');
       }
     } catch (err) {
       console.error("Error fetching Gmail status:", err);
@@ -93,7 +114,7 @@ export default function App() {
           return;
         }
         setGmailStatus(data.status);
-        fetchEvents();
+        fetchEvents(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         alert(errData.message || "Failed to connect Gmail. Please check if credentials.json is configured.");
@@ -101,6 +122,28 @@ export default function App() {
     } catch (err) {
       console.error("Error connecting Gmail:", err);
       alert("Connection failed. Please check if the server is running.");
+    } finally {
+      setIsSyncingGmail(false);
+    }
+  };
+
+  const handleDisconnectGmail = async () => {
+    setIsSyncingGmail(true);
+    try {
+      const res = await fetch('/api/gmail/disconnect', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        setGmailStatus('sandbox');
+        setGmailEmail('');
+        alert(data.message);
+        fetchEvents(true);
+        fetchCalendar();
+      } else {
+        alert("Failed to disconnect Gmail.");
+      }
+    } catch (err) {
+      console.error("Error disconnecting Gmail:", err);
+      alert("Error disconnecting Gmail: " + err.message);
     } finally {
       setIsSyncingGmail(false);
     }
@@ -134,10 +177,11 @@ export default function App() {
     }
   }, [chatHistory, loading]);
 
-  const fetchEvents = async () => {
+  const fetchEvents = async (bypassCache = false) => {
     setLoading(true);
     try {
-      const res = await fetch('/api/events');
+      const url = bypassCache ? '/api/events?bypass_cache=true' : '/api/events';
+      const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
         setEvents(data.top_10 || []);
@@ -288,13 +332,12 @@ export default function App() {
         <div className="flex items-center gap-4">
           {/* Gmail Connection Badges */}
           <div className="flex items-center gap-2">
-            {gmailStatus === 'live' && (
+            {gmailStatus === 'live' ? (
               <span className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                Gmail Connected
+                Connected: {gmailEmail || 'Google Account'}
               </span>
-            )}
-            {gmailStatus === 'sandbox' && (
+            ) : (
               <div className="flex items-center gap-2.5">
                 <span className="px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
@@ -304,27 +347,9 @@ export default function App() {
                   onClick={() => handleConnectGmail('live')}
                   disabled={isSyncingGmail}
                   className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-[#4A154B] to-[#00BFA5] text-white hover:brightness-105 hover:scale-[1.02] text-xs font-bold flex items-center gap-1.5 transition shadow-sm cursor-pointer disabled:opacity-50"
-                  title="Connect your Google/Gmail account"
+                  title="Connect your Google Account"
                 >
-                  Connect Live Gmail 🔗
-                </button>
-              </div>
-            )}
-            {gmailStatus === 'disconnected' && (
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleConnectGmail('sandbox')}
-                  disabled={isSyncingGmail}
-                  className="px-3 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  Mock Gmail
-                </button>
-                <button
-                  onClick={() => handleConnectGmail('live')}
-                  disabled={isSyncingGmail}
-                  className="px-3 py-1.5 rounded-full bg-[#4A154B]/10 hover:bg-[#4A154B]/20 text-[#4A154B] border border-[#4A154B]/20 text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  Connect Live
+                  Connect Google Account 🔗
                 </button>
               </div>
             )}
@@ -364,7 +389,7 @@ export default function App() {
               </div>
             </div>
             <button 
-              onClick={fetchEvents}
+              onClick={() => fetchEvents(true)}
               className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#4A154B] hover:text-[#4A154B] bg-white border border-[#D1C7D6] hover:border-[#4A154B] rounded-lg shadow-sm transition"
             >
               <RefreshCw className="w-3.5 h-3.5 text-[#00BFA5]" />
@@ -456,7 +481,7 @@ export default function App() {
                             </div>
                           )}
                           <span className="px-2 py-1 rounded-lg bg-[#D1C7D6]/20 border border-[#D1C7D6]/50 text-[#4A154B] font-bold text-[10px]">
-                            {event.price}
+                            {formatPriceTier(event.price)}
                           </span>
                         </div>
                       </div>
@@ -787,21 +812,9 @@ export default function App() {
                 </div>
                 <div className="flex items-center gap-2">
                   <DollarSign className="w-4 h-4 text-[#00BFA5] shrink-0" />
-                  {selectedEvent.price.toLowerCase().includes("register") ? (
-                    <a 
-                      href={getRegisterUrl(selectedEvent)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold px-2.5 py-1 rounded bg-[#00BFA5]/10 hover:bg-[#00BFA5]/20 border border-[#00BFA5]/40 text-[#00a892] text-[11px] flex items-center gap-1.5 transition"
-                      title="Click to register"
-                    >
-                      {selectedEvent.price} ↗
-                    </a>
-                  ) : (
-                    <span className="font-semibold px-2 py-0.5 rounded bg-[#D1C7D6]/20 border border-[#D1C7D6] text-[#4A154B]">
-                      {selectedEvent.price}
-                    </span>
-                  )}
+                  <span className="font-semibold px-2 py-0.5 rounded bg-[#D1C7D6]/20 border border-[#D1C7D6]/60 text-[#4A154B]">
+                    {selectedEvent.price === 'Register' ? 'Paid (Refer to website)' : selectedEvent.price}
+                  </span>
                 </div>
               </div>
 

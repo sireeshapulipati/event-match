@@ -6,7 +6,10 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 
 logger = logging.getLogger(__name__)
 
-SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/calendar.readonly"
+]
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -17,8 +20,8 @@ CONFIG_PATH = os.path.join(DATA_DIR, "gmail_config.json")
 
 
 def get_gmail_status() -> str:
-    """Returns the current connection status: 'live', 'sandbox', or 'disconnected'."""
-    # Check if a custom config configures sandbox mode
+    """Returns the current connection status: 'live' or 'sandbox'."""
+    # First, check if sandbox is explicitly configured (e.g. during tests or sandbox mode toggle)
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r") as f:
@@ -32,11 +35,8 @@ def get_gmail_status() -> str:
     if os.path.exists(TOKEN_PATH):
         return "live"
 
-    # Default to sandbox if credentials.json is missing, otherwise disconnected
-    if not os.path.exists(CREDENTIALS_PATH):
-        return "sandbox"
-
-    return "disconnected"
+    # Default to sandbox if not authenticated/connected
+    return "sandbox"
 
 
 def set_gmail_mode(mode: str):
