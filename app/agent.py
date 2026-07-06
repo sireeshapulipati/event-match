@@ -203,16 +203,38 @@ Instructions:
 def filter_events_node(ctx, node_input: dict) -> dict:
     """Programmatically filters calendar conflicts and sets up ranker input."""
     # Node input is output of preference_extractor (PreferenceExtraction schema)
-    is_pref_update = node_input.get("is_preference_update", False)
     updated_prefs = node_input.get("updated_preferences", "")
     adhoc_query = node_input.get("adhoc_query", "None")
     target_loc = node_input.get("target_location", "San Francisco")
     chat_resp = node_input.get("chat_response", "")
     
-    # Save back to state for the ranker and final response
-    if is_pref_update:
+    # Enforce strict programmatic categorization
+    message_text = ctx.state.get("new_message_text", "")
+    message_text_lower = message_text.lower()
+    has_update_pref_phrase = "update preferences" in message_text_lower
+    
+    # If the reload query or reset is triggered, clear the ad-hoc search query
+    is_reset = (
+        "default preferences" in message_text_lower or 
+        "show me the best upcoming events" in message_text_lower or
+        "reset" in message_text_lower or
+        message_text.strip() == ""
+    )
+    
+    if is_reset:
+        ctx.state["adhoc_query"] = "None"
+    elif has_update_pref_phrase:
+        # Save updated preferences persistently
         ctx.state["user_preferences"] = updated_prefs
-    ctx.state["adhoc_query"] = adhoc_query
+        ctx.state["adhoc_query"] = "None"
+    else:
+        # Keep old persistent preferences as is, do NOT update them!
+        # Fallback to using the message text as the ad-hoc query if it is not a generic greeting
+        if adhoc_query == "None" or adhoc_query.strip() == "":
+            if not any(g in message_text_lower for g in ["hello", "hi ", "hey", "hola"]):
+                adhoc_query = message_text
+        ctx.state["adhoc_query"] = adhoc_query
+        
     ctx.state["target_location"] = target_loc
     ctx.state["chat_response"] = chat_resp
     
@@ -243,9 +265,10 @@ def filter_events_node(ctx, node_input: dict) -> dict:
         logging.getLogger(__name__).warning("Failed to fetch live events for %s: %s", target_loc, e)
         events = []
         
-    # Load and merge static database events
+    # Load and merge static database events (only in sandbox mode to prevent mock events polluting live query runs)
     static_events = []
-    if os.path.exists(events_path):
+    from app.app_utils.gmail_auth import get_gmail_status
+    if get_gmail_status() == "sandbox" and os.path.exists(events_path):
         try:
             with open(events_path, "r") as f:
                 static_events = json.load(f)

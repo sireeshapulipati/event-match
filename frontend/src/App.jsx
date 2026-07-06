@@ -354,19 +354,20 @@ export default function App() {
               </div>
             )}
           </div>
-
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#00BFA5]/10 border border-[#00BFA5]/30 text-[#00a892] text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-[#00BFA5] animate-pulse"></span>
-            Calendar Synced
-          </div>
-
-          <button 
-            onClick={() => setShowCalendarModal(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#D1C7D6] hover:border-[#4A154B] text-[#4A154B] text-sm font-medium shadow-sm transition duration-200"
-          >
-            <Calendar className="w-4 h-4 text-[#00BFA5]" />
-            Manage Calendar ({calendarEvents.length})
-          </button>
+          {gmailStatus === 'live' ? (
+            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#00BFA5]/10 border border-[#00BFA5]/30 text-[#00a892] text-sm font-semibold">
+              <Calendar className="w-4 h-4 text-[#00BFA5]" />
+              Google Calendar Synced 🗓️
+            </div>
+          ) : (
+            <button 
+              onClick={() => setShowCalendarModal(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#D1C7D6] hover:border-[#4A154B] text-[#4A154B] text-sm font-medium shadow-sm transition duration-200"
+            >
+              <Calendar className="w-4 h-4 text-[#00BFA5]" />
+              Manage Sandbox Calendar ({calendarEvents.length})
+            </button>
+          )}
         </div>
       </header>
 

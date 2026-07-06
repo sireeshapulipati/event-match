@@ -437,6 +437,7 @@ async def get_ranked_events(session_id: str = "default-session", bypass_cache: b
     
     if bypass_cache and session:
         session.state.pop("last_response", None)
+        session.state["adhoc_query"] = "None"
         await session_service.save_session(session)
         
     if session and "last_response" in session.state:
