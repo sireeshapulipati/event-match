@@ -265,10 +265,12 @@ def filter_events_node(ctx, node_input: dict) -> dict:
         logging.getLogger(__name__).warning("Failed to fetch live events for %s: %s", target_loc, e)
         events = []
         
-    # Load and merge static database events (only in sandbox mode to prevent mock events polluting live query runs)
+    # Load and merge static database events. We prefer live events, but if we are in sandbox mode
+    # OR if the live fetch returned 0 events (e.g. rate-limited, offline, or blocked), we load static fallback events.
     static_events = []
     from app.app_utils.gmail_auth import get_gmail_status
-    if get_gmail_status() == "sandbox" and os.path.exists(events_path):
+    is_sandbox = get_gmail_status() == "sandbox"
+    if (is_sandbox or not events) and os.path.exists(events_path):
         try:
             with open(events_path, "r") as f:
                 static_events = json.load(f)
@@ -349,13 +351,9 @@ def filter_events_node(ctx, node_input: dict) -> dict:
             import logging
             logging.getLogger(__name__).warning("Failed to fetch live Google Calendar events: %s", e)
             
-    # Fallback to local calendar.json if sandbox or live fetch failed
-    if not calendar and os.path.exists(calendar_path):
-        try:
-            with open(calendar_path, "r") as f:
-                calendar = json.load(f)
-        except Exception:
-            pass
+    # We do NOT fallback to sandbox calendar.json.
+    # Conflicts are only shown if a Google account is connected and live events are synced.
+    pass
             
     # Filter the events pool by the active target location (e.g. New York, San Francisco, London)
     filtered_by_location = []
@@ -434,11 +432,11 @@ Events List:
 {conflict_free_events_text}
 
 CRITICAL INSTRUCTIONS:
-1. If the Active Ad-hoc Search/Filter Query is NOT 'None', you MUST strictly exclude any event from your top_events list that does not match this query.
+1. If the Active Ad-hoc Search/Filter Query is NOT 'None', the ad-hoc query takes absolute precedence. Rank and match events based ONLY on the Active Ad-hoc Search/Filter Query, and completely ignore the Persistent User Preferences if they are in conflict (e.g. if preferences say 'exclusively food events' but the ad-hoc search is 'AI events', you must return AI events). You MUST strictly exclude any event from your top_events list that does not match the active ad-hoc search query.
    - For example, if the query is 'AI events on weekends', your output top_events MUST ONLY contain events that are about AI and occur on a weekend (Saturday or Sunday, e.g. 2026-07-04 or 2026-07-05, 2026-07-11 or 2026-07-12, 2026-07-18 or 2026-07-19, 2026-07-25 or 2026-07-26). Do NOT include weekday events or non-AI events.
    - If the query is 'art workshops after 5 PM', your top_events MUST only contain Art category events that start at 17:00 or later.
    - If no events match the ad-hoc query, return an empty top_events list.
-2. If the Active Ad-hoc Search/Filter Query is 'None', rank all events based on the Persistent User Preferences and return the Top 10.
+2. If the Active Ad-hoc Search/Filter Query is 'None', rank all events based strictly on the Persistent User Preferences and return the Top 10.
 3. Compute a match percentage (0 to 100) indicating how well the event fits the query/preferences.
 4. Write an enthusiastic and highly personalized one-sentence explanation ("Why you'll love this") for why this event matches the query.
 5. Select exactly the Top 10 best matching events and return them ordered by match percentage descending. If fewer than 10 events match the ad-hoc query, return ONLY those matching events (do not fill up the remaining slots with non-matching events).""",

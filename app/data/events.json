@@ -438,5 +438,93 @@
         "location": "Punch Line Comedy Club, San Francisco",
         "price": "$22",
         "image_url": "https://images.unsplash.com/photo-1585699324551-f6c309eed262?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-001",
+        "title": "NYC AI Builder Meetup",
+        "category": "AI",
+        "description": "Connect with local developers, founders, and researchers building with LLMs and agents. Demos and networking over pizza.",
+        "date": "2026-07-04",
+        "time": "14:00 - 17:00",
+        "location": "Grand Central Tech, New York City",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1515187029135-18ee286d815b?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-002",
+        "title": "Manhattan AI Weekend Hackathon",
+        "category": "AI",
+        "description": "Spend the weekend building agentic AI workflows and tools using Gemini 3.5. Prizes and mentors from top tech companies.",
+        "date": "2026-07-05",
+        "time": "10:00 - 18:00",
+        "location": "Manhattan Penthouse, New York City",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-003",
+        "title": "Brooklyn Food & Art Festival",
+        "category": "Art",
+        "description": "A curated outdoor market featuring local Brooklyn artists, food trucks, craft beer, and live acoustic music.",
+        "date": "2026-07-04",
+        "time": "12:00 - 20:00",
+        "location": "Brooklyn Navy Yard, Brooklyn",
+        "price": "$10",
+        "image_url": "https://images.unsplash.com/photo-1531058020387-3be344559be6?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-004",
+        "title": "NYC Food Trucks & Jazz Mixer",
+        "category": "Social",
+        "description": "Gather for local food trucks and live jazz performances in Washington Square Park. Connect with local foodies.",
+        "date": "2026-07-08",
+        "time": "18:00 - 21:00",
+        "location": "Washington Square Park, New York City",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-005",
+        "title": "Central Park Evening Social",
+        "category": "Social",
+        "description": "Enjoy a relaxed picnic and chat under the summer sunset in Central Park. Bring your own drinks and snacks.",
+        "date": "2026-07-11",
+        "time": "17:00 - 19:30",
+        "location": "Central Park Sheep Meadow, New York City",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1520038410233-7141be7e6f97?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "ny-006",
+        "title": "Manhattan Foodies Wine Tasting",
+        "category": "Social",
+        "description": "A guided wine and cheese pairing experience at Chelsea Market. Meet other culinary enthusiasts.",
+        "date": "2026-07-12",
+        "time": "19:00 - 21:00",
+        "location": "Chelsea Market, Manhattan",
+        "price": "$45",
+        "image_url": "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "sea-001",
+        "title": "Seattle AI Developer Summit",
+        "category": "AI",
+        "description": "Keynotes, panels, and workshops covering state-of-the-art edge deployment and agent architectures.",
+        "date": "2026-07-04",
+        "time": "09:00 - 17:00",
+        "location": "Amazon Meeting Center, Seattle, WA",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=600&auto=format&fit=crop&q=60"
+    },
+    {
+        "id": "lon-001",
+        "title": "London AI & DeepTech Expo",
+        "category": "AI",
+        "description": "Explore the next generation of artificial intelligence, neural architectures, and industrial automation models.",
+        "date": "2026-07-05",
+        "time": "10:00 - 18:00",
+        "location": "ExCeL London, London, UK",
+        "price": "Free",
+        "image_url": "https://images.unsplash.com/photo-1591453089816-0fbb971b454c?w=600&auto=format&fit=crop&q=60"
     }
 ]

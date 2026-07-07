@@ -342,7 +342,7 @@ def get_all_events():
 
 @app.get("/api/calendar")
 def get_calendar():
-    """Returns the user's live Google Calendar events if connected, or mock calendar events if in sandbox."""
+    """Returns the user's live Google Calendar events if connected, or empty list if not connected."""
     from app.app_utils.gmail_auth import get_gmail_status
     if get_gmail_status() == "live":
         try:
@@ -387,40 +387,12 @@ def get_calendar():
                         "start_time": start_time_part,
                         "end_time": end_time_part
                     })
-                return calendar
+                return {"events": calendar, "is_live": True, "error": None}
         except Exception as e:
             logger.warning("Failed to fetch live Google Calendar events: %s", e)
+            return {"events": [], "is_live": False, "error": str(e)}
             
-    # Fallback to local calendar.json
-    if not os.path.exists(CALENDAR_PATH):
-        raise HTTPException(status_code=404, detail="Calendar data not found")
-    with open(CALENDAR_PATH, "r") as f:
-        return json.load(f)
-
-
-@app.post("/api/calendar")
-async def update_calendar(events: List[dict]):
-    """Overwrites calendar.json with new events list, then invalidates current session recommendations."""
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(CALENDAR_PATH, "w") as f:
-        json.dump(events, f, indent=4)
-        
-    # Invalidate session recommendations cache so it forces a reload of the real events
-    try:
-        runner = app.state.runner
-        session_service = runner.session_service
-        session = await session_service.get_session(
-            app_name=app.state.agent_app_name,
-            user_id="default-user",
-            session_id="default-session"
-        )
-        if session:
-            session.state.pop("last_response", None)
-            await session_service.save_session(session)
-    except Exception as e:
-        logger.warning("Failed to invalidate session on calendar update: %s", e)
-        
-    return {"status": "success", "message": f"Updated calendar with {len(events)} items."}
+    return {"events": [], "is_live": False, "error": None}
 
 
 @app.get("/api/events")
@@ -436,9 +408,38 @@ async def get_ranked_events(session_id: str = "default-session", bypass_cache: b
     )
     
     if bypass_cache and session:
-        session.state.pop("last_response", None)
-        session.state["adhoc_query"] = "None"
-        await session_service.save_session(session)
+        # Preserve user preferences and location
+        prefs = session.state.get("user_preferences")
+        loc = session.state.get("target_location")
+        
+        # Delete the old session to clear chat events history
+        await session_service.delete_session(
+            app_name=app.state.agent_app_name,
+            user_id="default-user",
+            session_id=session_id
+        )
+        
+        # Create a fresh clean session preserving only preferences and location
+        new_state = {
+            "adhoc_query": "None"
+        }
+        if prefs:
+            new_state["user_preferences"] = prefs
+        if loc:
+            new_state["target_location"] = loc
+            
+        await session_service.create_session(
+            app_name=app.state.agent_app_name,
+            user_id="default-user",
+            session_id=session_id,
+            state=new_state
+        )
+        # Re-fetch the newly created session to overwrite the local variable reference
+        session = await session_service.get_session(
+            app_name=app.state.agent_app_name,
+            user_id="default-user",
+            session_id=session_id
+        )
         
     if session and "last_response" in session.state:
         return session.state["last_response"]

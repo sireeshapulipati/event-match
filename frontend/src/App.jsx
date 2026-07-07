@@ -74,11 +74,12 @@ export default function App() {
   ]);
   const [userPreferences, setUserPreferences] = useState('');
   const [calendarEvents, setCalendarEvents] = useState([]);
+  const [isCalendarLive, setIsCalendarLive] = useState(false);
+  const [calendarError, setCalendarError] = useState('');
   const [filteredOut, setFilteredOut] = useState([]);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [expandedEventId, setExpandedEventId] = useState(null);
-  const [showCalendarModal, setShowCalendarModal] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
   
   // Gmail Sync states
@@ -152,12 +153,6 @@ export default function App() {
   // Ref for auto-scrolling chat
   const chatContainerRef = useRef(null);
 
-  // Calendar form state
-  const [newCalTitle, setNewCalTitle] = useState('');
-  const [newCalDate, setNewCalDate] = useState('2026-07-04');
-  const [newCalStart, setNewCalStart] = useState('18:00');
-  const [newCalEnd, setNewCalEnd] = useState('20:00');
-
   useEffect(() => {
     // Fetch initial events and preferences
     fetchEvents();
@@ -187,6 +182,12 @@ export default function App() {
         setEvents(data.top_10 || []);
         setUserPreferences(data.user_preferences || '');
         setFilteredOut(data.filtered_out || []);
+        
+        if (bypassCache) {
+          setChatHistory([
+            { role: 'concierge', text: data.chat_response || "Hello! I am your EventMatch assistant. I've synced your calendar and loaded the top events. Let me know what kind of events you're looking for and in which city (e.g., San Francisco, New York, Seattle), and I'll find and rank the best ones for you!" }
+          ]);
+        }
       }
     } catch (err) {
       console.error("Error fetching events:", err);
@@ -200,7 +201,9 @@ export default function App() {
       const res = await fetch('/api/calendar');
       if (res.ok) {
         const data = await res.json();
-        setCalendarEvents(data || []);
+        setCalendarEvents(data.events || []);
+        setIsCalendarLive(data.is_live || false);
+        setCalendarError(data.error || '');
       }
     } catch (err) {
       console.error("Error fetching calendar:", err);
@@ -245,48 +248,6 @@ export default function App() {
       message: message,
       session_id: 'default-session'
     });
-  };
-
-  const handleAddCalendarEvent = async (e) => {
-    e.preventDefault();
-    if (!newCalTitle.trim()) return;
-
-    const newEvent = {
-      id: `cal-custom-${Date.now()}`,
-      title: newCalTitle,
-      date: newCalDate,
-      start_time: newCalStart,
-      end_time: newCalEnd
-    };
-
-    const updatedCalendar = [...calendarEvents, newEvent];
-    setCalendarEvents(updatedCalendar);
-    setNewCalTitle('');
-
-    // Save to backend calendar file
-    await saveCalendar(updatedCalendar);
-  };
-
-  const handleDeleteCalendarEvent = async (id) => {
-    const updatedCalendar = calendarEvents.filter(e => e.id !== id);
-    setCalendarEvents(updatedCalendar);
-    await saveCalendar(updatedCalendar);
-  };
-
-  const saveCalendar = async (updatedCal) => {
-    try {
-      const res = await fetch('/api/calendar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedCal)
-      });
-      if (res.ok) {
-        // Trigger event refresh immediately to update recommendation filters
-        fetchEvents();
-      }
-    } catch (err) {
-      console.error("Error saving calendar:", err);
-    }
   };
 
   const getCategoryColor = (cat) => {
@@ -354,19 +315,20 @@ export default function App() {
               </div>
             )}
           </div>
-          {gmailStatus === 'live' ? (
-            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#00BFA5]/10 border border-[#00BFA5]/30 text-[#00a892] text-sm font-semibold">
-              <Calendar className="w-4 h-4 text-[#00BFA5]" />
+          {isCalendarLive ? (
+            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-semibold">
+              <Calendar className="w-4 h-4 text-emerald-500" />
               Google Calendar Synced 🗓️
             </div>
           ) : (
-            <button 
-              onClick={() => setShowCalendarModal(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#D1C7D6] hover:border-[#4A154B] text-[#4A154B] text-sm font-medium shadow-sm transition duration-200"
-            >
-              <Calendar className="w-4 h-4 text-[#00BFA5]" />
-              Manage Sandbox Calendar ({calendarEvents.length})
-            </button>
+            gmailStatus === 'live' && calendarError && (
+              <span 
+                className="text-xs text-rose-600 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl font-medium cursor-help"
+                title={`Calendar API Error: ${calendarError}. Make sure Google Calendar API is enabled in your Google Cloud Console.`}
+              >
+                ⚠️ Calendar Sync Failed (Enable API)
+              </span>
+            )
           )}
         </div>
       </header>
@@ -604,143 +566,6 @@ export default function App() {
         </section>
 
       </main>
-
-      {/* CALENDAR MODAL */}
-      {showCalendarModal && (
-        <div className="fixed inset-0 bg-[#4A154B]/20 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-2xl border border-[#D1C7D6] overflow-hidden shadow-2xl flex flex-col md:flex-row h-[500px]">
-            
-            {/* Left: Add Calendar Busy Slots Form */}
-            <div className="md:w-1/2 p-6 border-b md:border-b-0 md:border-r border-[#D1C7D6] flex flex-col justify-between bg-white">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-base font-bold text-[#4A154B] flex items-center gap-2">
-                    <Calendar className="w-5 h-5 text-[#00BFA5]" />
-                    Block Busy Time
-                  </h3>
-                  <button 
-                    onClick={() => setShowCalendarModal(false)}
-                    className="md:hidden p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-xs text-[#4A154B]/70 leading-relaxed mb-6 font-medium">
-                  Add events to your local calendar here. Any concierge event overlapping with these times will be programmatically filtered.
-                </p>
-
-                <form onSubmit={handleAddCalendarEvent} className="space-y-4">
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#4A154B]/60 uppercase tracking-wider mb-1">Event Title</label>
-                    <input 
-                      type="text"
-                      required
-                      placeholder="e.g. Dinner, Doctor's appointment"
-                      value={newCalTitle}
-                      onChange={(e) => setNewCalTitle(e.target.value)}
-                      className="w-full text-xs px-3 py-2.5 rounded-lg bg-white border border-[#D1C7D6] focus:border-[#4A154B] focus:ring-1 focus:ring-[#4A154B] outline-none text-[#4A154B]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#4A154B]/60 uppercase tracking-wider mb-1">Date</label>
-                    <input 
-                      type="date"
-                      required
-                      value={newCalDate}
-                      min="2026-07-01"
-                      max="2026-07-15"
-                      onChange={(e) => setNewCalDate(e.target.value)}
-                      className="w-full text-xs px-3 py-2.5 rounded-lg bg-white border border-[#D1C7D6] focus:border-[#4A154B] focus:ring-1 focus:ring-[#4A154B] outline-none text-[#4A154B]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-[#4A154B]/60 uppercase tracking-wider mb-1">Start Time</label>
-                      <input 
-                        type="time"
-                        required
-                        value={newCalStart}
-                        onChange={(e) => setNewCalStart(e.target.value)}
-                        className="w-full text-xs px-3 py-2.5 rounded-lg bg-white border border-[#D1C7D6] focus:border-[#4A154B] focus:ring-1 focus:ring-[#4A154B] outline-none text-[#4A154B]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-[#4A154B]/60 uppercase tracking-wider mb-1">End Time</label>
-                      <input 
-                        type="time"
-                        required
-                        value={newCalEnd}
-                        onChange={(e) => setNewCalEnd(e.target.value)}
-                        className="w-full text-xs px-3 py-2.5 rounded-lg bg-white border border-[#D1C7D6] focus:border-[#4A154B] focus:ring-1 focus:ring-[#4A154B] outline-none text-[#4A154B]"
-                      />
-                    </div>
-                  </div>
-                  <button 
-                    type="submit" 
-                    className="w-full mt-4 py-2.5 rounded-lg btn-grad text-xs font-semibold text-white shadow-md cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" /> Add Busy Block
-                  </button>
-                </form>
-              </div>
-
-              <div className="hidden md:block text-[10px] text-[#4A154B]/60 font-semibold">
-                EventMatch Calendar Sync Service 2.0
-              </div>
-            </div>
-
-            {/* Right: Current Calendar List */}
-            <div className="md:w-1/2 p-6 flex flex-col justify-between h-full bg-[#D1C7D6]/10">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-bold text-[#4A154B]">Active Busy Blocks</h3>
-                <button 
-                  onClick={() => setShowCalendarModal(false)}
-                  className="hidden md:block p-1.5 rounded-lg hover:bg-[#D1C7D6]/20 text-[#4A154B] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                {calendarEvents.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center p-6 text-[#4A154B]/70 gap-2">
-                    <CheckCircle className="w-8 h-8 text-[#D1C7D6]" />
-                    <p className="text-xs">Your calendar is completely open!</p>
-                  </div>
-                ) : (
-                  calendarEvents.map((item) => (
-                    <div 
-                      key={item.id}
-                      className="p-3 rounded-xl bg-white border border-[#D1C7D6] flex items-center justify-between gap-3 text-xs shadow-sm"
-                    >
-                      <div className="space-y-0.5">
-                        <p className="font-semibold text-[#4A154B] line-clamp-1">{item.title}</p>
-                        <p className="text-[10px] text-[#00a892] font-mono font-semibold">{item.date} | {item.start_time} - {item.end_time}</p>
-                      </div>
-                      <button 
-                        onClick={() => handleDeleteCalendarEvent(item.id)}
-                        className="p-1.5 rounded-lg hover:bg-rose-50 hover:text-rose-600 text-[#4A154B]/70 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-              
-              <div className="mt-4 pt-3 border-t border-[#D1C7D6]/60 flex justify-end">
-                <button 
-                  onClick={() => setShowCalendarModal(false)}
-                  className="px-4 py-2 bg-[#D1C7D6]/25 hover:bg-[#D1C7D6]/45 text-[#4A154B] text-xs font-semibold rounded-lg cursor-pointer"
-                >
-                  Close & Apply
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
 
       {/* EVENT DETAILS MODAL */}
       {selectedEvent && (
